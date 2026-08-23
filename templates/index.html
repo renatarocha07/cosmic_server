@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>COSMIC — Receptor de Imagens</title>
+    <meta http-equiv="refresh" content="5">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<base target="_blank">
+</head>
+<body>
+    <div class="container">
+        <h1>📡 COSMIC — Receptor de Imagens</h1>
+        <p class="subtitle">RAK4631 LoRa → WiFi → Servidor Python</p>
+
+        <div class="header-status">
+            <span class="badge">
+                <span class="status"></span> 
+                Servidor Online — TCP {{tcp_port}} / HTTP {{http_port}}
+            </span>
+        </div>
+
+        <div class="card">
+            <div class="info-grid">
+                <div class="info-item">
+                    <div class="info-label">Última Imagem ID</div>
+                    <div class="info-value">{{image_id}}</div>
+                </div>
+                <div class="info-item">
+                    <div class="info-label">Horário de Chegada</div>
+                    <div class="info-value">{{timestamp}}</div>
+                </div>
+                <div class="info-item">
+                    <div class="info-label">Tamanho</div>
+                    <div class="info-value">{{size}}</div>
+                </div>
+                <div class="info-item">
+                    <div class="info-label">Total Recebidas</div>
+                    <div class="info-value">{{total}}</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <h3 class="section-title">🖼️ Última Imagem Recebida</h3>
+            {% if has_image %}
+                <div class="image-box">
+                    <img src="/last_image?t={{cache_bust}}" alt="Última imagem recebida">
+                </div>
+                <p class="filename">{{filename}}</p>
+            {% else %}
+                <div class="image-box no-image">
+                    Aguardando primeira imagem via LoRa/WiFi...
+                </div>
+            {% endif %}
+        </div>
+    </div>
+</body>
+</html>
