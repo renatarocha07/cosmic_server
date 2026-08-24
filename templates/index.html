@@ -20,21 +20,31 @@
             </span>
         </div>
 
+        {% if last_error %}
+        <div class="card error-card">
+            <strong>⚠️ Erro na ultima recepcao:</strong> {{last_error}}
+        </div>
+        {% endif %}
+
         <div class="card">
             <div class="info-grid">
                 <div class="info-item">
-                    <div class="info-label">Última Imagem ID</div>
+                    <div class="info-label">Ultima Imagem ID</div>
                     <div class="info-value">{{image_id}}</div>
                 </div>
                 <div class="info-item">
-                    <div class="info-label">Horário de Chegada</div>
+                    <div class="info-label">Horario de Chegada</div>
                     <div class="info-value">{{timestamp}}</div>
                 </div>
                 <div class="info-item">
-                    <div class="info-label">Tamanho</div>
+                    <div class="info-label">Tamanho JPEG</div>
                     <div class="info-value">{{size}}</div>
                 </div>
                 <div class="info-item">
+                    <div class="info-label">Resolucao</div>
+                    <div class="info-value">{{resolution}}</div>
+                </div>
+                <div class="info-item full-width">
                     <div class="info-label">Total Recebidas</div>
                     <div class="info-value">{{total}}</div>
                 </div>
@@ -42,10 +52,10 @@
         </div>
 
         <div class="card">
-            <h3 class="section-title">🖼️ Última Imagem Recebida</h3>
+            <h3 class="section-title">🖼️ Ultima Imagem Recebida</h3>
             {% if has_image %}
                 <div class="image-box">
-                    <img src="/last_image?t={{cache_bust}}" alt="Última imagem recebida">
+                    <img src="/last_image?t={{cache_bust}}" alt="Ultima imagem recebida">
                 </div>
                 <p class="filename">{{filename}}</p>
             {% else %}
