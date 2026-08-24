@@ -1,5 +1,5 @@
 /* ============================================================
-   COSMIC — Estilos da Página de Visualização
+   COSMIC — Estilos da Pagina de Visualizacao
    ============================================================ */
 
 * { box-sizing: border-box; }
@@ -19,7 +19,7 @@ body {
     padding: 30px 20px;
 }
 
-/* --- Título --- */
+/* --- Titulo --- */
 h1 {
     color: #38bdf8;
     text-align: center;
@@ -93,6 +93,10 @@ h1 {
     border-radius: 8px;
 }
 
+.info-item.full-width {
+    grid-column: 1 / -1;
+}
+
 .info-label {
     font-size: 0.8em;
     color: #94a3b8;
@@ -135,6 +139,14 @@ h1 {
     margin-top: 12px;
     font-size: 0.9em;
     font-family: monospace;
+}
+
+/* --- Erro --- */
+.error-card {
+    background: #451a1a;
+    border: 1px solid #ef4444;
+    color: #fca5a5;
+    font-size: 0.9em;
 }
 
 /* --- Responsivo --- */
