@@ -37,7 +37,7 @@ lock = threading.Lock()
 app = Flask(__name__)
 
 # ============================================================
-# CRC16 (igual ao firmware RAK4631)
+# CRC16
 # ============================================================
 def calc_crc16(data: bytes) -> int:
     crc = 0xFFFF
@@ -48,61 +48,22 @@ def calc_crc16(data: bytes) -> int:
     return crc
 
 # ============================================================
-# DECODIFICADOR COSMIC (Transforma 2-bits em JPEG)
+# EXTRATOR DE JPEG NATIVO
 # ============================================================
 def extract_jpeg(data: bytes):
-    """
-    Decodifica o formato proprietário COSMIC gerado pelo XIAO
-    e o transforma de volta em um JPEG padrão para a web.
-    """
-    # Verifica o cabeçalho COSM
-    if len(data) < 19 or data[0:4] != b'COSM':
-        return None, "Cabecalho COSMIC 'COSM' nao encontrado"
+    inicio = data.find(b'\xFF\xD8')
+    fim = data.rfind(b'\xFF\xD9')
 
-    # Extrai largura, altura e tamanho comprimido do cabeçalho
-    w = struct.unpack("<H", data[5:7])[0]
-    h = struct.unpack("<H", data[7:9])[0]
-    comp_size = struct.unpack("<I", data[14:18])[0]
+    if inicio == -1:
+        return None, "Marcador JPEG FF D8 nao encontrado no buffer."
+    if fim == -1:
+        return None, "Marcador JPEG FF D9 nao encontrado no buffer."
+    if fim <= inicio:
+        return None, "Estrutura JPEG invalida."
 
-    payload = data[19:]
-    
-    if len(payload) < comp_size:
-        return None, f"Faltando dados. Esperado {comp_size}, recebido {len(payload)}"
-
-    # Mapa de 2-bits (0,1,2,3) para Tons de Cinza 8-bits (0 a 255)
-    gray_map = {0: 0, 1: 85, 2: 170, 3: 255}
-    
-    pixels = bytearray(w * h)
-    pixel_idx = 0
-
-    # Decodifica byte a byte (cada byte tem 4 pixels de 2 bits)
-    for byte in payload[:comp_size]:
-        for i in range(4):
-            if pixel_idx >= len(pixels):
-                break
-            # Puxa os 2 bits exatos (00, 01, 10 ou 11)
-            val = (byte >> (i * 2)) & 0x03
-            # Converte para a cor cinza
-            pixels[pixel_idx] = gray_map[val]
-            pixel_idx += 1
-
-    try:
-        # Cria a imagem em modo Grayscale ("L")
-        img = Image.frombytes("L", (w, h), bytes(pixels))
-        
-        # Escala a imagem para 4x o tamanho (de 72x56 para 288x224) 
-        # Usamos NEAREST para manter o estilo pixel art nítido
-        img = img.resize((w * 4, h * 4), Image.NEAREST)
-
-        # Salva a imagem virtualmente como JPEG na memória
-        img_io = io.BytesIO()
-        img.save(img_io, format='JPEG', quality=90)
-        jpeg_data = img_io.getvalue()
-        
-        return jpeg_data, f"OK — Decodificado de COSMIC {w}x{h}"
-        
-    except Exception as e:
-        return None, f"Erro ao renderizar imagem PIL: {e}"
+    # Fatiamento preciso extraindo os bytes da imagem
+    jpeg = data[inicio : fim + 2]
+    return jpeg, f"OK — JPEG {len(jpeg)} bytes extraido."
 
 def validate_jpeg(jpeg_data: bytes):
     try:
@@ -114,7 +75,6 @@ def validate_jpeg(jpeg_data: bytes):
         return False, str(e)
 
 def hex_preview(data: bytes, max_len=64):
-    """Retorna string com preview hex + ascii dos primeiros bytes."""
     preview = data[:max_len]
     hex_str = " ".join(f"{b:02X}" for b in preview)
     ascii_str = "".join(chr(b) if 32 <= b < 127 else "." for b in preview)
@@ -166,23 +126,21 @@ def handle_tcp_client(conn, addr):
                     continue
 
                 print(f"[CRC] OK")
-                print(f"[PAYLOAD PREVIEW — primeiros {min(64,len(payload))} bytes]\n{hex_preview(payload)}")
-
-                # === EXTRAIR E DECODIFICAR ===
+                
+                # === EXTRAIR E SALVAR O JPEG ===
                 jpeg_data, info = extract_jpeg(payload)
 
-                # Salva o .bin recebido SEMPRE para debug
+                # Salva o binário bruto para debug caso haja falha
                 ts = datetime.now().strftime("%H%M%S")
                 debug_bin = os.path.join(DEBUG_DIR, f"recv_id{image_id}_{ts}_{len(payload)}b.bin")
                 with open(debug_bin, "wb") as f:
                     f.write(payload)
-                print(f"[DEBUG] .bin salvo: {debug_bin}")
 
                 if jpeg_data is None:
                     print(f"[!] ERRO EXTRACAO: {info}")
                     with lock:
                         last_image["last_error"] = info
-                        last_image["debug_info"] = f"Packet {packet_count}: {info} | {len(payload)} bytes"
+                        last_image["debug_info"] = f"Packet {packet_count}: {info}"
                     continue
 
                 print(f"[EXTRACAO] {info}")
@@ -192,12 +150,12 @@ def handle_tcp_client(conn, addr):
                     print(f"[!] PIL rejeitou: {resolution}")
                     with lock:
                         last_image["last_error"] = f"JPEG invalido: {resolution}"
-                        last_image["debug_info"] = f"Packet {packet_count}: PIL reject"
+                        last_image["debug_info"] = f"Packet {packet_count}: Rejeitado"
                     continue
 
                 print(f"[PIL] JPEG valido! Resolucao: {resolution}")
 
-                # Salva JPEG
+                # Salva a imagem final validada
                 timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
                 filename = f"img_{image_id}_{timestamp}.jpg"
                 filepath = os.path.join(SAVE_DIR, filename)
@@ -214,7 +172,7 @@ def handle_tcp_client(conn, addr):
                     last_image["total_received"] += 1
                     last_image["last_error"] = None
                     last_image["resolution"] = resolution
-                    last_image["debug_info"] = f"OK — {len(payload)}b payload, {len(jpeg_data)}b JPEG"
+                    last_image["debug_info"] = f"OK — Imagem atualizada via pacote TCP."
 
                 print(f"[SALVO] {filename}")
 
@@ -242,7 +200,7 @@ def tcp_server():
         t.start()
 
 # ============================================================
-# HTTP SERVER
+# HTTP SERVER (Integração com o painel escuro)
 # ============================================================
 @app.route("/")
 def index():
