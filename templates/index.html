@@ -16,13 +16,13 @@
         <div class="header-status">
             <span class="badge">
                 <span class="status"></span> 
-                Servidor Online — TCP {{tcp_port}} / HTTP {{http_port}}
+                TCP {{tcp_port}} / HTTP {{http_port}}
             </span>
         </div>
 
         {% if last_error %}
         <div class="card error-card">
-            <strong>⚠️ Erro na ultima recepcao:</strong> {{last_error}}
+            <strong>⚠️ Erro:</strong> {{last_error}}
         </div>
         {% endif %}
 
@@ -33,7 +33,7 @@
                     <div class="info-value">{{image_id}}</div>
                 </div>
                 <div class="info-item">
-                    <div class="info-label">Horario de Chegada</div>
+                    <div class="info-label">Horario</div>
                     <div class="info-value">{{timestamp}}</div>
                 </div>
                 <div class="info-item">
@@ -52,15 +52,16 @@
         </div>
 
         <div class="card">
-            <h3 class="section-title">🖼️ Ultima Imagem Recebida</h3>
+            <h3 class="section-title">🖼️ Ultima Imagem</h3>
             {% if has_image %}
                 <div class="image-box">
-                    <img src="/last_image?t={{cache_bust}}" alt="Ultima imagem recebida">
+                    <img src="/last_image?t={{cache_bust}}" alt="Ultima imagem">
                 </div>
                 <p class="filename">{{filename}}</p>
             {% else %}
                 <div class="image-box no-image">
-                    Aguardando primeira imagem via LoRa/WiFi...
+                    Aguardando imagem via LoRa/WiFi...<br>
+                    <span style="font-size:0.85em;color:#64748b;">{{debug_info}}</span>
                 </div>
             {% endif %}
         </div>
