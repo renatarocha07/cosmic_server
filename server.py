@@ -48,21 +48,61 @@ def calc_crc16(data: bytes) -> int:
     return crc
 
 # ============================================================
-# EXTRATOR JPEG DO .BIN  (mesma lógica do Colab)
+# DECODIFICADOR COSMIC (Transforma 2-bits em JPEG)
 # ============================================================
 def extract_jpeg(data: bytes):
-    inicio = data.find(b'\xFF\xD8')
-    fim = data.rfind(b'\xFF\xD9')
+    """
+    Decodifica o formato proprietário COSMIC gerado pelo XIAO
+    e o transforma de volta em um JPEG padrão para a web.
+    """
+    # Verifica o cabeçalho COSM
+    if len(data) < 19 or data[0:4] != b'COSM':
+        return None, "Cabecalho COSMIC 'COSM' nao encontrado"
 
-    if inicio == -1:
-        return None, "Marcador JPEG FF D8 nao encontrado"
-    if fim == -1:
-        return None, "Marcador JPEG FF D9 nao encontrado"
-    if fim <= inicio:
-        return None, "Estrutura JPEG invalida"
+    # Extrai largura, altura e tamanho comprimido do cabeçalho
+    w = struct.unpack("<H", data[5:7])[0]
+    h = struct.unpack("<H", data[7:9])[0]
+    comp_size = struct.unpack("<I", data[14:18])[0]
 
-    jpeg = data[inicio : fim + 2]
-    return jpeg, f"OK — JPEG {len(jpeg)} bytes (offset {inicio}-{fim+1})"
+    payload = data[19:]
+    
+    if len(payload) < comp_size:
+        return None, f"Faltando dados. Esperado {comp_size}, recebido {len(payload)}"
+
+    # Mapa de 2-bits (0,1,2,3) para Tons de Cinza 8-bits (0 a 255)
+    gray_map = {0: 0, 1: 85, 2: 170, 3: 255}
+    
+    pixels = bytearray(w * h)
+    pixel_idx = 0
+
+    # Decodifica byte a byte (cada byte tem 4 pixels de 2 bits)
+    for byte in payload[:comp_size]:
+        for i in range(4):
+            if pixel_idx >= len(pixels):
+                break
+            # Puxa os 2 bits exatos (00, 01, 10 ou 11)
+            val = (byte >> (i * 2)) & 0x03
+            # Converte para a cor cinza
+            pixels[pixel_idx] = gray_map[val]
+            pixel_idx += 1
+
+    try:
+        # Cria a imagem em modo Grayscale ("L")
+        img = Image.frombytes("L", (w, h), bytes(pixels))
+        
+        # Escala a imagem para 4x o tamanho (de 72x56 para 288x224) 
+        # Usamos NEAREST para manter o estilo pixel art nítido
+        img = img.resize((w * 4, h * 4), Image.NEAREST)
+
+        # Salva a imagem virtualmente como JPEG na memória
+        img_io = io.BytesIO()
+        img.save(img_io, format='JPEG', quality=90)
+        jpeg_data = img_io.getvalue()
+        
+        return jpeg_data, f"OK — Decodificado de COSMIC {w}x{h}"
+        
+    except Exception as e:
+        return None, f"Erro ao renderizar imagem PIL: {e}"
 
 def validate_jpeg(jpeg_data: bytes):
     try:
@@ -128,7 +168,7 @@ def handle_tcp_client(conn, addr):
                 print(f"[CRC] OK")
                 print(f"[PAYLOAD PREVIEW — primeiros {min(64,len(payload))} bytes]\n{hex_preview(payload)}")
 
-                # === EXTRAIR JPEG ===
+                # === EXTRAIR E DECODIFICAR ===
                 jpeg_data, info = extract_jpeg(payload)
 
                 # Salva o .bin recebido SEMPRE para debug
