@@ -3,67 +3,166 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>COSMIC — Receptor de Imagens</title>
+    <title>COSMIC Dashboard</title>
+    <!-- Atualização a cada 5 segundos -->
     <meta http-equiv="refresh" content="5">
+    
+    <!-- Fontes do Google para visual mais técnico -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
-<base target="_blank">
 </head>
 <body>
-    <div class="container">
-        <h1>📡 COSMIC — Receptor de Imagens</h1>
-        <p class="subtitle">RAK4631 LoRa → WiFi → Servidor Python</p>
-
-        <div class="header-status">
-            <span class="badge">
-                <span class="status"></span> 
-                TCP {{tcp_port}} / HTTP {{http_port}}
-            </span>
+    <!-- Topbar estilo terminal -->
+    <nav class="topbar">
+        <div class="topbar-left">
+            <span class="logo-icon">⚡</span>
+            <span class="brand">XIAO ESP32-S3 — LoRa — Flask</span>
+            <span class="live-badge"><span class="dot"></span> LIVE</span>
         </div>
-
-        {% if last_error %}
-        <div class="card error-card">
-            <strong>⚠️ Erro:</strong> {{last_error}}
+        <div class="topbar-right">
+            <span>TCP PORT <span class="highlight">{{tcp_port}}</span></span>
+            <span>HTTP PORT <span class="highlight">{{http_port}}</span></span>
         </div>
-        {% endif %}
+    </nav>
 
-        <div class="card">
-            <div class="info-grid">
-                <div class="info-item">
-                    <div class="info-label">Ultima Imagem ID</div>
-                    <div class="info-value">{{image_id}}</div>
-                </div>
-                <div class="info-item">
-                    <div class="info-label">Horario</div>
-                    <div class="info-value">{{timestamp}}</div>
-                </div>
-                <div class="info-item">
-                    <div class="info-label">Tamanho JPEG</div>
-                    <div class="info-value">{{size}}</div>
-                </div>
-                <div class="info-item">
-                    <div class="info-label">Resolucao</div>
-                    <div class="info-value">{{resolution}}</div>
-                </div>
-                <div class="info-item full-width">
-                    <div class="info-label">Total Recebidas</div>
-                    <div class="info-value">{{total}}</div>
-                </div>
+    <div class="dashboard-container">
+        
+        <!-- Pipeline Visual (Estático ilustrativo) -->
+        <section class="panel pipeline-panel">
+            <div class="panel-title">PIPELINE DE TRANSMISSÃO</div>
+            <div class="pipeline-flow">
+                <div class="node"><span class="icon">📷</span><span class="label">Câmera<br><small>QVGA</small></span></div>
+                <div class="line"></div>
+                <div class="node"><span class="icon">🗜️</span><span class="label">Cosmic<br><small>Codec</small></span></div>
+                <div class="line"></div>
+                <div class="node"><span class="icon">🔌</span><span class="label">UART<br><small>TX</small></span></div>
+                <div class="line"></div>
+                <div class="node accent-blue"><span class="icon">📡</span><span class="label">RAK TX<br><small>LoRa</small></span></div>
+                <div class="line dashed"></div>
+                <div class="node accent-blue"><span class="icon">🛰️</span><span class="label">RAK RX<br><small>Gateway</small></span></div>
+                <div class="line"></div>
+                <div class="node accent-purple"><span class="icon">🌐</span><span class="label">TCP<br><small>Socket</small></span></div>
+                <div class="line"></div>
+                <div class="node accent-green"><span class="icon">🖥️</span><span class="label">Flask<br><small>Server</small></span></div>
             </div>
-        </div>
+        </section>
 
-        <div class="card">
-            <h3 class="section-title">🖼️ Ultima Imagem</h3>
-            {% if has_image %}
-                <div class="image-box">
-                    <img src="/last_image?t={{cache_bust}}" alt="Ultima imagem">
+        <!-- Cards de Estatísticas -->
+        <section class="stats-row">
+            <div class="stat-card">
+                <div class="stat-title">IMAGEM ID</div>
+                <div class="stat-value blue">#{{image_id}}</div>
+                <div class="stat-sub">Identificador único</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-title">TOTAL RECEBIDAS</div>
+                <div class="stat-value purple">{{total}}</div>
+                <div class="stat-sub">Sessão atual</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-title">TAMANHO PAYLOAD</div>
+                <div class="stat-value green">{{size}}</div>
+                <div class="stat-sub">Bytes descomprimidos</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-title">STATUS SISTEMA</div>
+                {% if last_error %}
+                    <div class="stat-value red">ERRO</div>
+                    <div class="stat-sub">Falha na recepção</div>
+                {% else %}
+                    <div class="stat-value green">ONLINE</div>
+                    <div class="stat-sub">Operando normalmente</div>
+                {% endif %}
+            </div>
+        </section>
+
+        <!-- Área Principal (Imagem + Logs) -->
+        <div class="main-content">
+            
+            <!-- Painel da Imagem -->
+            <section class="panel image-panel">
+                <div class="panel-header">
+                    <div class="panel-title">ÚLTIMA IMAGEM RECEBIDA</div>
+                    <div class="tag">#{{image_id}}</div>
                 </div>
-                <p class="filename">{{filename}}</p>
-            {% else %}
-                <div class="image-box no-image">
-                    Aguardando imagem via LoRa/WiFi...<br>
-                    <span style="font-size:0.85em;color:#64748b;">{{debug_info}}</span>
+                
+                <div class="image-wrapper">
+                    {% if has_image %}
+                        <img src="/last_image?t={{cache_bust}}" alt="Última imagem" class="main-image">
+                    {% else %}
+                        <div class="no-image-placeholder">
+                            <span class="spinner"></span>
+                            <p>Aguardando pacote LoRa...</p>
+                        </div>
+                    {% endif %}
                 </div>
-            {% endif %}
+
+                <div class="image-metadata">
+                    <div class="meta-item">
+                        <span class="meta-label">Formato</span>
+                        <span class="meta-value">JPEG / {{resolution}}</span>
+                    </div>
+                    <div class="meta-item">
+                        <span class="meta-label">Codec</span>
+                        <span class="meta-value">COSMIC 2-bit</span>
+                    </div>
+                    <div class="meta-item">
+                        <span class="meta-label">Timestamp</span>
+                        <span class="meta-value">{{timestamp}}</span>
+                    </div>
+                    <div class="meta-item">
+                        <span class="meta-label">Arquivo</span>
+                        <span class="meta-value">{{filename if filename else '---'}}</span>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Painel Lateral (Logs) -->
+            <aside class="side-panel">
+                <section class="panel chart-panel">
+                    <div class="panel-title">TELEMETRIA (PLACEHOLDER)</div>
+                    <div class="chart-placeholder">
+                        <svg viewBox="0 0 400 100" class="sparkline">
+                            <path d="M0,80 L40,60 L80,90 L120,40 L160,50 L200,20 L240,60 L280,30 L320,70 L360,10 L400,50" fill="none" stroke="#a855f7" stroke-width="2"/>
+                        </svg>
+                        <div class="chart-axis">Pacotes no tempo</div>
+                    </div>
+                </section>
+
+                <section class="panel logs-panel">
+                    <div class="panel-header">
+                        <div class="panel-title">LOG DE EVENTOS</div>
+                        <div class="tag">Live</div>
+                    </div>
+                    <div class="logs-container">
+                        {% if last_error %}
+                            <div class="log-entry error">
+                                <span class="log-time">{{timestamp}}</span>
+                                <span class="log-tag">ERR</span>
+                                <span class="log-msg">{{last_error}}</span>
+                            </div>
+                        {% endif %}
+                        <div class="log-entry info">
+                            <span class="log-time">{{timestamp}}</span>
+                            <span class="log-tag">SYS</span>
+                            <span class="log-msg">{{debug_info}}</span>
+                        </div>
+                        <div class="log-entry success">
+                            <span class="log-time">{{timestamp}}</span>
+                            <span class="log-tag">TCP</span>
+                            <span class="log-msg">Conexão Socket aguardando pacotes.</span>
+                        </div>
+                        <div class="log-entry sys">
+                            <span class="log-time">{{timestamp}}</span>
+                            <span class="log-tag">SRV</span>
+                            <span class="log-msg">Servidor Flask escutando na porta {{http_port}}.</span>
+                        </div>
+                    </div>
+                </section>
+            </aside>
         </div>
     </div>
 </body>
