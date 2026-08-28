@@ -15,8 +15,10 @@ TCP_HOST = "0.0.0.0"
 TCP_PORT = 12345
 HTTP_PORT = 8080
 SAVE_DIR = "imagens_recebidas"
+DEBUG_DIR = os.path.join(SAVE_DIR, "debug")
 
 os.makedirs(SAVE_DIR, exist_ok=True)
+os.makedirs(DEBUG_DIR, exist_ok=True)
 
 # Estado global
 last_image = {
@@ -27,7 +29,8 @@ last_image = {
     "id": 0,
     "total_received": 0,
     "last_error": None,
-    "resolution": "—"
+    "resolution": "—",
+    "debug_info": "Aguardando..."
 }
 lock = threading.Lock()
 
@@ -48,44 +51,42 @@ def calc_crc16(data: bytes) -> int:
 # EXTRATOR JPEG DO .BIN  (mesma lógica do Colab)
 # ============================================================
 def extract_jpeg(data: bytes):
-    """
-    O payload recebido é o arquivo .bin do COSMIC.
-    Procura FF D8 (início JPEG) e FF D9 (fim JPEG).
-    Retorna (jpeg_bytes, info_msg) ou (None, erro).
-    """
     inicio = data.find(b'\xFF\xD8')
     fim = data.rfind(b'\xFF\xD9')
 
     if inicio == -1:
-        return None, "Marcador JPEG FF D8 nao encontrado no payload"
+        return None, "Marcador JPEG FF D8 nao encontrado"
     if fim == -1:
-        return None, "Marcador JPEG FF D9 nao encontrado no payload"
+        return None, "Marcador JPEG FF D9 nao encontrado"
     if fim <= inicio:
-        return None, "Estrutura JPEG invalida: fim antes do inicio"
+        return None, "Estrutura JPEG invalida"
 
-    jpeg = data[inicio : fim + 2]  # +2 para incluir FF D9
-    header_size = inicio
-    trailer_size = len(data) - (fim + 2)
-    info = f"JPEG extraido: {len(jpeg)} bytes (header .bin: {header_size}, lixo final: {trailer_size})"
-    return jpeg, info
+    jpeg = data[inicio : fim + 2]
+    return jpeg, f"OK — JPEG {len(jpeg)} bytes (offset {inicio}-{fim+1})"
 
 def validate_jpeg(jpeg_data: bytes):
-    """Usa PIL para verificar se o JPEG é válido e retorna resolução."""
     try:
         img = Image.open(io.BytesIO(jpeg_data))
-        img.verify()  # Força verificação
-        # Reabre para pegar metadados (verify fecha o stream)
+        img.verify()
         img = Image.open(io.BytesIO(jpeg_data))
         return True, f"{img.width}x{img.height}"
     except Exception as e:
         return False, str(e)
 
+def hex_preview(data: bytes, max_len=64):
+    """Retorna string com preview hex + ascii dos primeiros bytes."""
+    preview = data[:max_len]
+    hex_str = " ".join(f"{b:02X}" for b in preview)
+    ascii_str = "".join(chr(b) if 32 <= b < 127 else "." for b in preview)
+    return f"HEX:  {hex_str}\nASCII: {ascii_str}"
+
 # ============================================================
 # TCP RECEIVER
 # ============================================================
 def handle_tcp_client(conn, addr):
-    print(f"[TCP] Conexao de {addr}")
+    print(f"\n[TCP] Conexao de {addr}")
     buffer = b""
+    packet_count = 0
     try:
         while True:
             chunk = conn.recv(4096)
@@ -113,39 +114,50 @@ def handle_tcp_client(conn, addr):
                 rcv_crc = struct.unpack("<H", buffer[idx+7+data_size:idx+total_pkt])[0]
                 calc_crc = calc_crc16(payload)
                 buffer = buffer[idx+total_pkt:]
+                packet_count += 1
+
+                print(f"\n[PACKET #{packet_count}] ID={image_id} | Payload={len(payload)} bytes | CRC recv=0x{rcv_crc:04X} calc=0x{calc_crc:04X}")
 
                 if rcv_crc != calc_crc:
-                    print(f"[!] CRC invalido da imagem ID {image_id}")
+                    print(f"[!] CRC INVALIDO!")
                     with lock:
                         last_image["last_error"] = f"CRC invalido ID {image_id}"
+                        last_image["debug_info"] = f"Packet {packet_count}: CRC fail"
                     continue
 
-                # === EXTRAIR JPEG DO .BIN ===
+                print(f"[CRC] OK")
+                print(f"[PAYLOAD PREVIEW — primeiros {min(64,len(payload))} bytes]\n{hex_preview(payload)}")
+
+                # === EXTRAIR JPEG ===
                 jpeg_data, info = extract_jpeg(payload)
 
+                # Salva o .bin recebido SEMPRE para debug
+                ts = datetime.now().strftime("%H%M%S")
+                debug_bin = os.path.join(DEBUG_DIR, f"recv_id{image_id}_{ts}_{len(payload)}b.bin")
+                with open(debug_bin, "wb") as f:
+                    f.write(payload)
+                print(f"[DEBUG] .bin salvo: {debug_bin}")
+
                 if jpeg_data is None:
-                    print(f"[!] Imagem ID {image_id}: {info}")
-                    # Salva bin cru para debug
-                    debug_name = f"debug_id{image_id}_{datetime.now().strftime('%H%M%S')}.bin"
-                    debug_path = os.path.join(SAVE_DIR, debug_name)
-                    with open(debug_path, "wb") as f:
-                        f.write(payload)
-                    print(f"    [DEBUG] Bin salvo em {debug_name}")
+                    print(f"[!] ERRO EXTRACAO: {info}")
                     with lock:
                         last_image["last_error"] = info
+                        last_image["debug_info"] = f"Packet {packet_count}: {info} | {len(payload)} bytes"
                     continue
 
-                # Valida com PIL
+                print(f"[EXTRACAO] {info}")
+
                 is_valid, resolution = validate_jpeg(jpeg_data)
                 if not is_valid:
-                    print(f"[!] PIL rejeitou o JPEG ID {image_id}: {resolution}")
+                    print(f"[!] PIL rejeitou: {resolution}")
                     with lock:
-                        last_image["last_error"] = f"JPEG invalido (PIL): {resolution}"
+                        last_image["last_error"] = f"JPEG invalido: {resolution}"
+                        last_image["debug_info"] = f"Packet {packet_count}: PIL reject"
                     continue
 
-                print(f"[OK] Imagem ID {image_id} | {info} | Res: {resolution}")
+                print(f"[PIL] JPEG valido! Resolucao: {resolution}")
 
-                # Salva JPEG extraido
+                # Salva JPEG
                 timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
                 filename = f"img_{image_id}_{timestamp}.jpg"
                 filepath = os.path.join(SAVE_DIR, filename)
@@ -162,8 +174,10 @@ def handle_tcp_client(conn, addr):
                     last_image["total_received"] += 1
                     last_image["last_error"] = None
                     last_image["resolution"] = resolution
+                    last_image["debug_info"] = f"OK — {len(payload)}b payload, {len(jpeg_data)}b JPEG"
 
-                # ACK
+                print(f"[SALVO] {filename}")
+
                 try:
                     conn.sendall(b'OK\n')
                 except:
@@ -173,7 +187,7 @@ def handle_tcp_client(conn, addr):
         print(f"[!] Erro TCP com {addr}: {e}")
     finally:
         conn.close()
-        print(f"[-] TCP Desconectado {addr}")
+        print(f"[-] TCP Desconectado {addr} — {packet_count} packets processados")
 
 def tcp_server():
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -188,7 +202,7 @@ def tcp_server():
         t.start()
 
 # ============================================================
-# HTTP SERVER — Flask
+# HTTP SERVER
 # ============================================================
 @app.route("/")
 def index():
@@ -205,6 +219,7 @@ def index():
             "has_image": has_image,
             "filename": last_image["filename"] if has_image else "",
             "last_error": last_image["last_error"],
+            "debug_info": last_image.get("debug_info", "—"),
             "cache_bust": int(time.time())
         }
     return render_template("index.html", **ctx)
@@ -227,7 +242,8 @@ def api_status():
             "total_received": last_image["total_received"],
             "filename": last_image["filename"],
             "resolution": last_image.get("resolution", "—"),
-            "last_error": last_image["last_error"]
+            "last_error": last_image["last_error"],
+            "debug_info": last_image.get("debug_info", "—")
         })
 
 # ============================================================
@@ -237,8 +253,8 @@ if __name__ == "__main__":
     tcp_thread = threading.Thread(target=tcp_server, daemon=True)
     tcp_thread.start()
 
-    print(f"[*] HTTP Server iniciando em http://0.0.0.0:{HTTP_PORT}")
-    print(f"[*] Acesse no navegador: http://<IP_DA_MAQUINA>:{HTTP_PORT}")
-    print(f"[*] Pasta de imagens: {os.path.abspath(SAVE_DIR)}")
+    print(f"[*] HTTP Server: http://0.0.0.0:{HTTP_PORT}")
+    print(f"[*] Pasta imagens: {os.path.abspath(SAVE_DIR)}")
+    print(f"[*] Pasta debug:   {os.path.abspath(DEBUG_DIR)}")
 
     app.run(host="0.0.0.0", port=HTTP_PORT, debug=False, threaded=True)
